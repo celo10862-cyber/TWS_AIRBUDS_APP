@@ -241,7 +241,7 @@ struct ContentView: View {
     private func sectionTitle(_ title: String, icon: String) -> some View {
         Label(title, systemImage: icon)
             .font(.system(size: 11, weight: .bold))
-            .tracking(1.2)
+            .kerning(1.2)
             .foregroundColor(.white.opacity(0.65))
     }
 }
