@@ -239,9 +239,12 @@ struct ContentView: View {
     }
 
     private func sectionTitle(_ title: String, icon: String) -> some View {
-        Label(title, systemImage: icon)
-            .font(.system(size: 11, weight: .bold))
-            .kerning(1.2)
-            .foregroundColor(.white.opacity(0.65))
+        HStack(spacing: 6) {
+            Image(systemName: icon)
+            Text(title)
+                .tracking(1.2)
+        }
+        .font(.system(size: 11, weight: .bold))
+        .foregroundColor(.white.opacity(0.65))
     }
 }
