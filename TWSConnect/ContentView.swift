@@ -28,6 +28,7 @@ struct ContentView: View {
         }
         .navigationViewStyle(.stack)
         .preferredColorScheme(.dark)
+        .onAppear { bluetooth.refreshAudioRoute() }
     }
 
     private var header: some View {
@@ -64,9 +65,9 @@ struct ContentView: View {
                     .tracking(1.5)
                     .foregroundColor(.white.opacity(0.55))
                 Spacer()
-                Circle().fill(bluetooth.connectedName == nil ? Color.gray : Color.green)
+                Circle().fill(bluetooth.isBluetoothAudioConnected ? Color.green : Color.gray)
                     .frame(width: 7, height: 7)
-                Text(bluetooth.connectedName == nil ? "Not connected" : "Connected")
+                Text(bluetooth.isBluetoothAudioConnected ? "Audio connected" : "Audio not connected")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(.white.opacity(0.75))
             }
@@ -75,10 +76,12 @@ struct ContentView: View {
                 earbud(symbol: "earbuds")
             }
             .padding(.vertical, 10)
-            Text(bluetooth.connectedName ?? "White TWS earbuds")
+            Text(bluetooth.audioOutputName ?? "White TWS earbuds")
                 .font(.system(size: 18, weight: .semibold, design: .rounded))
                 .foregroundColor(.white)
-            Text("AirPods-style companion interface")
+            Text(bluetooth.isBluetoothAudioConnected
+                 ? "iPhone audio is routed to this Bluetooth device"
+                 : "Connect TWS in iPhone Settings → Bluetooth")
                 .font(.system(size: 12))
                 .foregroundColor(.white.opacity(0.48))
         }
@@ -107,10 +110,29 @@ struct ContentView: View {
 
     private var connectionCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("CONNECTION", icon: "bluetooth")
+            sectionTitle("BLUETOOTH AUDIO", icon: "bluetooth")
+            HStack(spacing: 9) {
+                Image(systemName: bluetooth.isBluetoothAudioConnected ? "checkmark.circle.fill" : "info.circle")
+                    .foregroundColor(bluetooth.isBluetoothAudioConnected ? .green : accent)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(bluetooth.isBluetoothAudioConnected ? "Connected to audio output" : "No Bluetooth audio route active")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.9))
+                    Text(bluetooth.audioOutputName ?? "Current output: iPhone or another non-Bluetooth route")
+                        .font(.system(size: 12))
+                        .foregroundColor(.white.opacity(0.55))
+                }
+            }
+            if let outputType = bluetooth.audioOutputType {
+                Text("Output profile: \(outputType)")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.42))
+            }
+            Divider().overlay(Color.white.opacity(0.08))
+            sectionTitle("BLE HARDWARE DIAGNOSTICS", icon: "waveform.path.ecg")
             Text(bluetooth.bluetoothState)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundColor(.white.opacity(0.85))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(.white.opacity(0.7))
             if let battery = bluetooth.batteryLevel {
                 HStack {
                     Label("BLE battery characteristic", systemImage: "battery.100")
@@ -120,14 +142,14 @@ struct ContentView: View {
                 .font(.system(size: 13))
                 .foregroundColor(.green)
             } else {
-                Text("Battery level has not been exposed by a readable BLE Battery Service.")
-                    .font(.system(size: 12))
-                    .foregroundColor(.white.opacity(0.48))
+                Text("Battery level is shown only if the earbuds expose a readable BLE Battery Service.")
+                    .font(.system(size: 11))
+                    .foregroundColor(.white.opacity(0.45))
             }
             if bluetooth.connectedName != nil {
                 Button(action: bluetooth.disconnect) {
-                    Label("Disconnect BLE device", systemImage: "xmark.circle")
-                        .font(.system(size: 13, weight: .semibold))
+                    Label("Disconnect BLE diagnostic session", systemImage: "xmark.circle")
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(.red.opacity(0.9))
                 }
             }
@@ -149,7 +171,7 @@ struct ContentView: View {
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(accent)
             }
-            Text("Scan for Bluetooth Low Energy devices. Standard Bluetooth audio devices may not appear here.")
+            Text("Optional BLE hardware scan. Your normal TWS audio connection may not appear here; pair audio in iPhone Settings → Bluetooth.")
                 .font(.system(size: 12))
                 .foregroundColor(.white.opacity(0.48))
                 .fixedSize(horizontal: false, vertical: true)
@@ -211,7 +233,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             sectionTitle("HARDWARE DIAGNOSTICS", icon: "waveform.path.ecg")
             if bluetooth.details.isEmpty {
-                Text("Connect to a discovered BLE device to inspect its GATT services and characteristics.")
+                Text("Optional BLE inspection. Connect to a discovered BLE device only to inspect services and characteristics it exposes.")
                     .font(.system(size: 12))
                     .foregroundColor(.white.opacity(0.48))
             } else {
@@ -231,7 +253,7 @@ struct ContentView: View {
     }
 
     private var footer: some View {
-        Text("TWS Connect reads only Bluetooth LE information exposed by the device. It cannot unlock undocumented earbud controls or read the charging case unless the hardware exposes them.")
+        Text("TWS Connect monitors the active iPhone audio route. BLE scanning is a separate diagnostic feature and does not pair or control standard Bluetooth audio. Battery and private earbud controls are available only when the hardware exposes them.")
             .font(.system(size: 10))
             .foregroundColor(.white.opacity(0.38))
             .multilineTextAlignment(.center)

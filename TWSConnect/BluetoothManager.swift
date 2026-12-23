@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import CoreBluetooth
+import AVFAudio
 
 final class BluetoothManager: NSObject, ObservableObject {
     @Published private(set) var bluetoothState = "Checking Bluetooth…"
@@ -10,13 +11,50 @@ final class BluetoothManager: NSObject, ObservableObject {
     @Published private(set) var details: [String] = []
     @Published private(set) var isScanning = false
 
+    // Actual iPhone audio route; separate from optional BLE diagnostics.
+    @Published private(set) var audioOutputName: String?
+    @Published private(set) var audioOutputType: String?
+    @Published private(set) var isBluetoothAudioConnected = false
+
+
     private var central: CBCentralManager!
     private var selectedPeripheral: CBPeripheral?
     private var discoveredIDs = Set<UUID>()
+    private var routeObserver: NSObjectProtocol?
+
 
     override init() {
         super.init()
         central = CBCentralManager(delegate: self, queue: .main)
+
+        routeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] _ in
+            self?.refreshAudioRoute()
+        }
+        refreshAudioRoute()
+
+    }
+
+    deinit {
+        if let routeObserver {
+            NotificationCenter.default.removeObserver(routeObserver)
+        }
+    }
+
+    func refreshAudioRoute() {
+        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
+        let bluetoothOutput = outputs.first {
+            $0.portType == .bluetoothA2DP ||
+            $0.portType == .bluetoothHFP ||
+            $0.portType == .bluetoothLE
+        }
+
+        isBluetoothAudioConnected = bluetoothOutput != nil
+        audioOutputName = bluetoothOutput?.portName
+        audioOutputType = bluetoothOutput?.portType.rawValue
     }
 
     func scan() {
@@ -52,7 +90,7 @@ final class BluetoothManager: NSObject, ObservableObject {
         selectedPeripheral = peripheral
         batteryLevel = nil
         details.removeAll()
-        bluetoothState = "Connecting…"
+        bluetoothState = "Connecting to BLE diagnostic device…"
         central.connect(peripheral, options: nil)
     }
 
@@ -98,7 +136,7 @@ extension BluetoothManager: CBCentralManagerDelegate {
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         selectedPeripheral = peripheral
         connectedName = peripheral.name ?? "Unnamed device"
-        bluetoothState = "Connected over Bluetooth LE"
+        bluetoothState = "BLE diagnostic connection established"
         peripheral.delegate = self
         peripheral.discoverServices(nil)
     }
