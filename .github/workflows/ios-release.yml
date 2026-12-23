@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build-ipa:
-    runs-on: macos-intel
+    runs-on: macos-15
     timeout-minutes: 45
 
     steps:
