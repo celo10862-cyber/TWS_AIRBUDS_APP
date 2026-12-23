@@ -1,0 +1,18 @@
+{
+  "project": "TWS Connect",
+  "platform": "ios",
+  "github": {
+    "owner": "celo10862-cyber",
+    "repo": "TWS_AIRBUDS_APP"
+  },
+  "provider": "github",
+  "codemagic": {},
+  "bitrise": {},
+  "ios": {},
+  "flutter": {
+    "watch": {}
+  },
+  "reactNative": {},
+  "kmp": {},
+  "mobai": {}
+}
