@@ -1,0 +1,114 @@
+name: TWS Connect - Build IPA and Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: twsconnect-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Select Xcode and install XcodeGen
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project TWSConnect.xcodeproj \
+            -scheme TWSConnect \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/TWSConnect.app"
+          test -d "$APP" || { echo "Built app not found: $APP"; exit 1; }
+
+          rm -rf package
+          mkdir -p package/Payload
+          ditto "$APP" package/Payload/TWSConnect.app
+
+          (cd package && zip -qry "$GITHUB_WORKSPACE/TWSConnect-unsigned.ipa" Payload)
+          shasum -a 256 TWSConnect-unsigned.ipa > TWSConnect-unsigned.ipa.sha256
+          ls -lh TWSConnect-unsigned.ipa TWSConnect-unsigned.ipa.sha256
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TWSConnect-unsigned-IPA
+          path: |
+            TWSConnect-unsigned.ipa
+            TWSConnect-unsigned.ipa.sha256
+          retention-days: 30
+
+      - name: Create and push automatic version tag
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="v1.0.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "Tag already exists: $TAG"
+            exit 1
+          fi
+
+          git tag -a "$TAG" -m "TWS Connect $TAG"
+          git push origin "$TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release create "${{ steps.version.outputs.tag }}" \
+            TWSConnect-unsigned.ipa \
+            TWSConnect-unsigned.ipa.sha256 \
+            --title "TWS Connect ${{ steps.version.outputs.tag }}" \
+            --generate-notes
+
+      - name: Build summary
+        run: |
+          {
+            echo "## TWS Connect build completed"
+            echo ""
+            echo "- Version: ${{ steps.version.outputs.tag }}"
+            echo "- IPA: TWSConnect-unsigned.ipa"
+            echo "- Signing: unsigned (sign with Sideloadly using your own Apple ID)"
+          } >> "$GITHUB_STEP_SUMMARY"

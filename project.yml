@@ -1,0 +1,25 @@
+name: TWSConnect
+options:
+  bundleIdPrefix: com.celo10862
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+
+targets:
+  TWSConnect:
+    type: application
+    platform: iOS
+    sources:
+      - path: TWSConnect
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.celo10862.twsconnect
+        PRODUCT_NAME: TWSConnect
+        SWIFT_VERSION: "5.9"
+        IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: TWS Connect
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "TWS Connect scans for nearby Bluetooth LE devices and inspects services exposed by your earbuds."
+        INFOPLIST_KEY_NSBluetoothPeripheralUsageDescription: "TWS Connect uses Bluetooth to inspect compatible earbud services."
+        CODE_SIGN_STYLE: Manual
