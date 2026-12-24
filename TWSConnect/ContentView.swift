@@ -99,11 +99,10 @@ struct ContentView: View {
     private var batteryCards: some View {
         VStack(alignment: .leading, spacing: 13) {
             sectionTitle("BATTERY STATUS", icon: "battery.100")
-            HStack(spacing: 10) {
-                batteryTile(title: "LEFT", symbol: "earbuds")
-                batteryTile(title: "RIGHT", symbol: "earbuds")
-                batteryTile(title: "CASE", symbol: "battery.100")
-            }
+            Text("To check your earbud battery, open Control Center and look for the headphone icon, or add the Batteries widget.")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(.white.opacity(0.75))
+                .fixedSize(horizontal: false, vertical: true)
             if let level = bluetooth.batteryLevel {
                 HStack {
                     Text("Accessory-reported battery")
@@ -115,36 +114,11 @@ struct ContentView: View {
                 }
                 .font(.system(size: 12))
             }
-            Text("Separate left, right and case percentages require separate readings from the earbuds. A single BLE value is shown separately and is not guessed to represent all three.")
-                .font(.system(size: 10))
-                .foregroundColor(.white.opacity(0.45))
-                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(panel)
         .clipShape(RoundedRectangle(cornerRadius: 20))
-    }
-
-    private func batteryTile(title: String, symbol: String) -> some View {
-        VStack(spacing: 9) {
-            Image(systemName: symbol)
-                .font(.system(size: 25, weight: .light))
-                .foregroundColor(.white.opacity(0.85))
-                .frame(height: 32)
-            Text("--%")
-                .font(.system(size: 19, weight: .semibold, design: .rounded))
-                .foregroundColor(.white.opacity(0.55))
-            Text(title)
-                .font(.system(size: 9, weight: .bold))
-                .tracking(1)
-                .foregroundColor(.white.opacity(0.5))
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 13)
-        .background(Color.white.opacity(0.045))
-        .clipShape(RoundedRectangle(cornerRadius: 15))
-        .overlay(RoundedRectangle(cornerRadius: 15).stroke(Color.white.opacity(0.06), lineWidth: 1))
     }
 
     private func earbud(symbol: String) -> some View {
