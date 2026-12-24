@@ -10,6 +10,7 @@ final class BluetoothManager: NSObject, ObservableObject {
     @Published private(set) var batteryLevel: Int?
     @Published private(set) var details: [String] = []
     @Published private(set) var isScanning = false
+    @Published private(set) var connectingPeripheralID: UUID?
 
     // Actual iPhone audio route; separate from optional BLE diagnostics.
     @Published private(set) var audioOutputName: String?
@@ -88,15 +89,31 @@ final class BluetoothManager: NSObject, ObservableObject {
     func connect(to peripheral: CBPeripheral) {
         stopScan()
         selectedPeripheral = peripheral
+        connectingPeripheralID = peripheral.identifier
+        connectedName = nil
         batteryLevel = nil
         details.removeAll()
         bluetoothState = "Connecting to BLE diagnostic device…"
         central.connect(peripheral, options: nil)
+
+        // CoreBluetooth can leave a connection attempt pending for an extended
+        // period. Surface that state instead of making a tap appear to do nothing.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self, weak peripheral] in
+            guard let self,
+                  let peripheral,
+                  self.connectingPeripheralID == peripheral.identifier else { return }
+            self.central.cancelPeripheralConnection(peripheral)
+            self.connectingPeripheralID = nil
+            self.selectedPeripheral = nil
+            self.bluetoothState = "BLE connection timed out. The device may not accept a separate BLE connection while audio is connected."
+            self.details.append("Connection attempt timed out after 15 seconds.")
+        }
     }
 
     func disconnect() {
         guard let selectedPeripheral else { return }
         central.cancelPeripheralConnection(selectedPeripheral)
+        connectingPeripheralID = nil
     }
 
     private func stateDescription(_ state: CBManagerState) -> String {
@@ -134,6 +151,7 @@ extension BluetoothManager: CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        connectingPeripheralID = nil
         selectedPeripheral = peripheral
         connectedName = peripheral.name ?? "Unnamed device"
         bluetoothState = "BLE diagnostic connection established"
@@ -144,6 +162,8 @@ extension BluetoothManager: CBCentralManagerDelegate {
     func centralManager(_ central: CBCentralManager,
                         didFailToConnect peripheral: CBPeripheral,
                         error: Error?) {
+        connectingPeripheralID = nil
+        selectedPeripheral = nil
         bluetoothState = "Connection failed: \(error?.localizedDescription ?? "Unknown error")"
         connectedName = nil
     }
@@ -151,6 +171,8 @@ extension BluetoothManager: CBCentralManagerDelegate {
     func centralManager(_ central: CBCentralManager,
                         didDisconnectPeripheral peripheral: CBPeripheral,
                         error: Error?) {
+        connectingPeripheralID = nil
+        selectedPeripheral = nil
         connectedName = nil
         batteryLevel = nil
         bluetoothState = error.map { "Disconnected: \($0.localizedDescription)" } ?? "Disconnected"

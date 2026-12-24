@@ -263,15 +263,27 @@ struct ContentView: View {
                                     .lineLimit(1)
                             }
                             Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundColor(.white.opacity(0.35))
+                            if bluetooth.connectingPeripheralID == device.identifier {
+                                ProgressView()
+                                    .tint(accent)
+                                Text("Connecting")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundColor(accent)
+                            } else if bluetooth.connectedName != nil && bluetooth.connectedName == (device.name ?? "Unnamed device") {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundColor(.green)
+                            } else {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(.white.opacity(0.35))
+                            }
                         }
                         .padding(10)
                         .background(Color.white.opacity(0.035))
                         .clipShape(RoundedRectangle(cornerRadius: 13))
                     }
                     .buttonStyle(.plain)
+                    .disabled(bluetooth.connectingPeripheralID != nil)
                 }
             }
         }
