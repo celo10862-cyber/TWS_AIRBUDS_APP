@@ -183,12 +183,12 @@ extension BluetoothManager: CBPeripheralDelegate {
         guard let characteristics = service.characteristics else { return }
         for characteristic in characteristics {
             details.append("  \(characteristic.uuid.uuidString): \(propertyNames(characteristic.properties))")
-            if characteristic.uuid == CBUUID(string: "2A19"),
-               characteristic.properties.contains(.read) {
+            // Inspect every readable characteristic, not only standard battery 2A19.
+            if characteristic.properties.contains(.read) {
                 peripheral.readValue(for: characteristic)
             }
-            if characteristic.uuid == CBUUID(string: "2A19"),
-               characteristic.properties.contains(.notify) {
+            if characteristic.properties.contains(.notify) ||
+               characteristic.properties.contains(.indicate) {
                 peripheral.setNotifyValue(true, for: characteristic)
             }
         }
@@ -201,11 +201,20 @@ extension BluetoothManager: CBPeripheralDelegate {
             details.append("Read error: \(error.localizedDescription)")
             return
         }
-        if characteristic.uuid == CBUUID(string: "2A19"),
-           let data = characteristic.value,
-           let level = data.first {
-            batteryLevel = Int(level)
-            details.append("Battery Service reported: \(level)%")
+        guard let data = characteristic.value, !data.isEmpty else {
+            details.append("  \(characteristic.uuid.uuidString): empty value")
+            return
+        }
+        let hex = data.map { String(format: "%02X", $0) }.joined(separator: " ")
+        details.append("  VALUE \(characteristic.uuid.uuidString): [\(hex)]")
+        if characteristic.uuid == CBUUID(string: "2A19") {
+            let level = Int(data[0])
+            if level <= 100 {
+                batteryLevel = level
+                details.append("  Standard Battery Service: \(level)% (single reported value)")
+            } else {
+                details.append("  Invalid battery percentage: \(level)")
+            }
         }
     }
 }
