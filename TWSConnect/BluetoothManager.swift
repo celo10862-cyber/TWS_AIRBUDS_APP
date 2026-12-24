@@ -1,7 +1,7 @@
 import Foundation
 import Combine
 import CoreBluetooth
-import AVFAudio
+import AVFoundation
 
 // TWS_BLE_DIAGNOSTICS_V3: BLE-only diagnostics; AVAudioSession/A2DP route is untouched.
 // TWS_BLE_DIAGNOSTICS_V4: preserve advertisement diagnostics through connection attempt.
@@ -79,11 +79,36 @@ final class BluetoothManager: NSObject, ObservableObject {
         isScanning = true
         bluetoothState = "Scanning for Bluetooth LE devices…"
         details.append("[TWS_BLE_DIAGNOSTICS_V2] Scan started; central state=\(stateDescription(central.state))")
+        probeSystemBattery()
         central.scanForPeripherals(withServices: nil,
                                    options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
         DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
             guard let self, self.isScanning else { return }
             self.stopScan()
+        }
+    }
+
+    // EXPERIMENT: private iOS classes. Sideload testing only, not App Store safe.
+    private func probeSystemBattery() {
+        func read(_ object: NSObject, _ name: String) -> Any? {
+            guard object.responds(to: NSSelectorFromString(name)) else { return nil }
+            return object.value(forKey: name)
+        }
+        let shared = NSSelectorFromString("sharedSystemAudioContext")
+        guard let type = NSClassFromString("AVOutputContext") as? NSObject.Type,
+              type.responds(to: shared),
+              let context = type.perform(shared)?.takeUnretainedValue() as? NSObject else {
+            details.append("BATTERY PROBE: system audio context unavailable")
+            return
+        }
+        let outputs = read(context, "outputDevices") as? [NSObject] ?? []
+        if outputs.isEmpty {
+            details.append("BATTERY PROBE: no output devices returned")
+        }
+        for device in outputs {
+            let name = read(device, "name") as? String ?? "unknown"
+            let level = read(device, "batteryLevel").map { "\($0)" } ?? "not available"
+            details.append("BATTERY PROBE: \(name), raw batteryLevel=\(level)")
         }
     }
 
@@ -215,6 +240,12 @@ extension BluetoothManager: CBCentralManagerDelegate {
                         didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any],
                         rssi RSSI: NSNumber) {
+        // Skip Windows PC beacons (Microsoft ID 0x0006, scenario 0x01). These are not earbuds.
+        if let data = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data,
+           Array(data.prefix(3)) == [0x06, 0x00, 0x01] {
+            return
+        }
+
         let localName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
         let deviceName = localName ?? peripheral.name ?? "Unnamed BLE device"
         let connectable = advertisementData[CBAdvertisementDataIsConnectable] as? Bool
