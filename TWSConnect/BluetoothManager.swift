@@ -68,6 +68,7 @@ final class BluetoothManager: NSObject, ObservableObject {
         details.removeAll()
         isScanning = true
         bluetoothState = "Scanning for Bluetooth LE devices…"
+        details.append("[TWS_BLE_DIAGNOSTICS_V2] Scan started; central state=\(stateDescription(central.state))")
         central.scanForPeripherals(withServices: nil,
                                    options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
         DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
@@ -94,24 +95,30 @@ final class BluetoothManager: NSObject, ObservableObject {
         batteryLevel = nil
         details.removeAll()
         bluetoothState = "Connecting to BLE diagnostic device…"
+        details.append("[TWS_BLE_DIAGNOSTICS_V2] Connect requested: id=\(peripheral.identifier.uuidString), name=\(peripheral.name ?? "(no name)"), peripheralState=\(peripheral.state.rawValue), centralState=\(stateDescription(central.state))")
         central.connect(peripheral, options: nil)
 
-        // CoreBluetooth can leave a connection attempt pending for an extended
-        // period. Surface that state instead of making a tap appear to do nothing.
+        // Diagnostic timer only: do not cancel a pending CoreBluetooth request.
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self, weak peripheral] in
             guard let self,
                   let peripheral,
                   self.connectingPeripheralID == peripheral.identifier else { return }
-            self.central.cancelPeripheralConnection(peripheral)
-            self.connectingPeripheralID = nil
-            self.selectedPeripheral = nil
-            self.bluetoothState = "BLE connection timed out. The device may not accept a separate BLE connection while audio is connected."
-            self.details.append("Connection attempt timed out after 15 seconds.")
+            self.bluetoothState = "Still waiting for CoreBluetooth connection callback…"
+            self.details.append("[TWS_BLE_DIAGNOSTICS_V2] No connect/fail callback after 15s; request remains pending and was NOT cancelled.")
         }
+    }
+
+    func cancelConnection() {
+        guard let peripheral = selectedPeripheral else { return }
+        details.append("[TWS_BLE_DIAGNOSTICS_V2] User cancelled connection request.")
+        central.cancelPeripheralConnection(peripheral)
+        connectingPeripheralID = nil
+        bluetoothState = "BLE connection cancellation requested"
     }
 
     func disconnect() {
         guard let selectedPeripheral else { return }
+        details.append("[TWS_BLE_DIAGNOSTICS_V2] User requested BLE disconnect.")
         central.cancelPeripheralConnection(selectedPeripheral)
         connectingPeripheralID = nil
     }
@@ -140,6 +147,7 @@ final class BluetoothManager: NSObject, ObservableObject {
 extension BluetoothManager: CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         bluetoothState = stateDescription(central.state)
+        details.append("[TWS_BLE_DIAGNOSTICS_V2] Central state changed: \(stateDescription(central.state)) (raw=\(central.state.rawValue))")
     }
 
     func centralManager(_ central: CBCentralManager,
@@ -148,6 +156,13 @@ extension BluetoothManager: CBCentralManagerDelegate {
                         rssi RSSI: NSNumber) {
         guard discoveredIDs.insert(peripheral.identifier).inserted else { return }
         devices.append(peripheral)
+
+        let connectable = advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber
+        let localName = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name ?? "(no name)"
+        let serviceUUIDs = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID])?
+            .map { $0.uuidString }.joined(separator: ", ") ?? "(none advertised)"
+        let manufacturer = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data
+        details.append("[TWS_BLE_DIAGNOSTICS_V2] ADV name=\(localName), id=\(peripheral.identifier.uuidString), RSSI=\(RSSI), connectable=\(connectable?.stringValue ?? "unknown"), peripheralState=\(peripheral.state.rawValue), services=\(serviceUUIDs), manufacturerBytes=\(manufacturer?.count ?? 0)")
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
@@ -155,8 +170,10 @@ extension BluetoothManager: CBCentralManagerDelegate {
         selectedPeripheral = peripheral
         connectedName = peripheral.name ?? "Unnamed device"
         bluetoothState = "BLE diagnostic connection established"
+        details.append("[TWS_BLE_DIAGNOSTICS_V2] didConnect: \(peripheral.identifier.uuidString), name=\(peripheral.name ?? "(no name)"), state=\(peripheral.state.rawValue)")
         peripheral.delegate = self
         peripheral.discoverServices(nil)
+        details.append("[TWS_BLE_DIAGNOSTICS_V2] Requested GATT service discovery.")
     }
 
     func centralManager(_ central: CBCentralManager,
@@ -166,6 +183,7 @@ extension BluetoothManager: CBCentralManagerDelegate {
         selectedPeripheral = nil
         bluetoothState = "Connection failed: \(error?.localizedDescription ?? "Unknown error")"
         connectedName = nil
+        details.append("[TWS_BLE_DIAGNOSTICS_V2] didFailToConnect: \(error?.localizedDescription ?? "no error supplied"); id=\(peripheral.identifier.uuidString)")
     }
 
     func centralManager(_ central: CBCentralManager,
@@ -176,6 +194,7 @@ extension BluetoothManager: CBCentralManagerDelegate {
         connectedName = nil
         batteryLevel = nil
         bluetoothState = error.map { "Disconnected: \($0.localizedDescription)" } ?? "Disconnected"
+        details.append("[TWS_BLE_DIAGNOSTICS_V2] didDisconnect: \(error?.localizedDescription ?? "no error supplied"); id=\(peripheral.identifier.uuidString)")
     }
 }
 
@@ -186,9 +205,10 @@ extension BluetoothManager: CBPeripheralDelegate {
             return
         }
         guard let services = peripheral.services, !services.isEmpty else {
-            details.append("No GATT services exposed.")
+            details.append("[TWS_BLE_DIAGNOSTICS_V2] No GATT services exposed after successful connection.")
             return
         }
+        details.append("[TWS_BLE_DIAGNOSTICS_V2] GATT service count: \(services.count)")
         for service in services {
             details.append("Service: \(service.uuid.uuidString)")
             peripheral.discoverCharacteristics(nil, for: service)
@@ -240,3 +260,5 @@ extension BluetoothManager: CBPeripheralDelegate {
         }
     }
 }
+
+// TWS_BLE_DIAGNOSTICS_V2

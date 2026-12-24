@@ -217,6 +217,13 @@ struct ContentView: View {
             HStack {
                 sectionTitle("NEARBY BLE DEVICES", icon: "dot.radiowaves.left.and.right")
                 Spacer()
+                if bluetooth.connectingPeripheralID != nil {
+                    Button("Cancel") {
+                        bluetooth.cancelConnection()
+                    }
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(.orange)
+                }
                 Button(bluetooth.isScanning ? "Stop" : "Scan") {
                     bluetooth.isScanning ? bluetooth.stopScan() : bluetooth.scan()
                 }
@@ -334,3 +341,5 @@ struct ContentView: View {
         .foregroundColor(.white.opacity(0.65))
     }
 }
+
+// TWS_BLE_DIAGNOSTICS_V2
