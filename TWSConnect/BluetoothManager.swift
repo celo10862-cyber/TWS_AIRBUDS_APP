@@ -345,14 +345,6 @@ extension BluetoothManager: CBCentralManagerDelegate {
         rssi RSSI: NSNumber
     ) {
 
-        // Optional filter for the previously observed Microsoft beacon.
-        if let data = advertisementData[
-            CBAdvertisementDataManufacturerDataKey
-        ] as? Data,
-           Array(data.prefix(3)) == [0x06, 0x00, 0x01] {
-            return
-        }
-
         let localName = advertisementData[
             CBAdvertisementDataLocalNameKey
         ] as? String
