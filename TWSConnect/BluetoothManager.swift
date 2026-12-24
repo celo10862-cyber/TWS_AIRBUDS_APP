@@ -347,7 +347,7 @@ extension BluetoothManager: CBCentralManagerDelegate {
 
         // Optional filter for the previously observed Microsoft beacon.
         if let data = advertisementData[
-            CBAdverpZEAWYtiB6bJ16NuLbGCc6CZ6jJdKfb63
+            CBAdvertisementDataManufacturerDataKey
         ] as? Data,
            Array(data.prefix(3)) == [0x06, 0x00, 0x01] {
             return
@@ -379,7 +379,7 @@ extension BluetoothManager: CBCentralManagerDelegate {
         let manufacturerData: String
 
         if let data = advertisementData[
-            CBAdverpZEAWYtiB6bJ16NuLbGCc6CZ6jJdKfb63
+            CBAdvertisementDataManufacturerDataKey
         ] as? Data,
            !data.isEmpty {
 
@@ -395,7 +395,7 @@ extension BluetoothManager: CBCentralManagerDelegate {
         let serviceData: String
 
         if let values = advertisementData[
-            CBAdverpZEAWYtiB6bJ16NuLbGCc6CZ6jJdKfb63
+            CBAdvertisementDataServiceDataKey
         ] as? [CBUUID: Data],
            !values.isEmpty {
 
