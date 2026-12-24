@@ -219,7 +219,9 @@ struct ContentView: View {
             }
 
             if bluetooth.devices.isEmpty {
-                Text("No devices listed yet. Tap Scan to search.")
+                Text(bluetooth.isScanning ? "Searching…"
+                     : bluetooth.details.isEmpty ? "No devices listed yet. Tap Scan to search."
+                     : "Scan finished. No BLE devices found.")
                     .font(.system(size: 13))
                     .foregroundColor(.white.opacity(0.55))
                     .padding(.vertical, 8)
