@@ -30,6 +30,7 @@ final class BluetoothManager: NSObject, ObservableObject {
     private var selectedPeripheral: CBPeripheral?
 
     private var discoveredIDs = Set<UUID>()
+    private var discoveryCallbackCount = 0
 
     private var advertisementSummaries: [UUID: String] = [:]
     private var advertisementConnectability: [UUID: Bool] = [:]
@@ -91,6 +92,7 @@ final class BluetoothManager: NSObject, ObservableObject {
 
         devices.removeAll()
         discoveredIDs.removeAll()
+        discoveryCallbackCount = 0
 
         advertisementSummaries.removeAll()
         advertisementConnectability.removeAll()
@@ -149,6 +151,7 @@ final class BluetoothManager: NSObject, ObservableObject {
         }
 
         diagnostic("BLE scan stopped")
+        diagnostic("Total didDiscover callbacks: \(discoveryCallbackCount)")
     }
 
     // MARK: - BLE connection
@@ -368,6 +371,9 @@ extension BluetoothManager: CBCentralManagerDelegate {
         advertisementData: [String: Any],
         rssi RSSI: NSNumber
     ) {
+
+        discoveryCallbackCount += 1
+        diagnostic("didDiscover callback #\(discoveryCallbackCount): \(peripheral.name ?? "Unnamed"), RSSI \(RSSI), keys: \(advertisementData.keys.sorted())")
 
         let localName = advertisementData[
             CBAdvertisementDataLocalNameKey
