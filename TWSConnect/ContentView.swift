@@ -92,7 +92,7 @@ struct ContentView: View {
             HStack {
                 Label("MY DEVICE", systemImage: "dot.radiowaves.left.and.right")
                     .font(.system(size: 10, weight: .bold))
-                    .kerning(1.8)
+
                     .foregroundColor(.white.opacity(0.55))
 
                 Spacer()
