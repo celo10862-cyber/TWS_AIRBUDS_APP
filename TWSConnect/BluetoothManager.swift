@@ -23,6 +23,8 @@ final class BluetoothManager: NSObject, ObservableObject {
     private var central: CBCentralManager!
     private var selectedPeripheral: CBPeripheral?
     private var discoveredIDs = Set<UUID>()
+    // TWS_BLE_CONNECTABILITY_V5: remember the advertisement's CoreBluetooth connectability flag.
+    private var connectabilityByID: [UUID: Bool] = [:]
     private var routeObserver: NSObjectProtocol?
 
 
@@ -67,6 +69,7 @@ final class BluetoothManager: NSObject, ObservableObject {
         }
         devices.removeAll()
         discoveredIDs.removeAll()
+        connectabilityByID.removeAll()
         details.removeAll()
         isScanning = true
         bluetoothState = "Scanning for Bluetooth LE devices…"
@@ -91,6 +94,15 @@ final class BluetoothManager: NSObject, ObservableObject {
 
     func connect(to peripheral: CBPeripheral) {
         stopScan()
+        if connectabilityByID[peripheral.identifier] == false {
+            connectingPeripheralID = nil
+            selectedPeripheral = nil
+            connectedName = nil
+            bluetoothState = "This BLE device advertises as non-connectable. Audio may still work over Bluetooth A2DP."
+            details.append("BLE connection skipped: iOS reported connectable=false for this advertisement.")
+            details.append("This app cannot force a connection to a non-connectable BLE advertisement.")
+            return
+        }
         selectedPeripheral = peripheral
         connectingPeripheralID = peripheral.identifier
         connectedName = nil
@@ -190,6 +202,17 @@ extension BluetoothManager: CBCentralManagerDelegate {
         let advertisedName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
         let serviceUUIDs = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID])?.map(\.uuidString) ?? []
         diagnostic("Discovered: id=\(peripheral.identifier.uuidString), name=\(peripheral.name ?? advertisedName ?? "(no name)"), RSSI=\(RSSI), connectable=\(connectable.map { $0 ? "true" : "false" } ?? "unknown"), services=\(serviceUUIDs.isEmpty ? "none advertised" : serviceUUIDs.joined(separator: ",")), peripheralState=\(peripheral.state.rawValue)")
+        // Apple's advertisement flag is the authoritative signal for whether this
+        // discovered peripheral accepts a separate BLE connection.
+        if let value = advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber {
+            connectabilityByID[peripheral.identifier] = value.boolValue
+            details.append("ADV \(peripheral.identifier.uuidString): connectable=\(value.boolValue)")
+        } else {
+            connectabilityByID[peripheral.identifier] = nil
+            details.append("ADV \(peripheral.identifier.uuidString): connectability not reported by iOS")
+        }
+        let advertised = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
+        details.append("ADV services: \(advertised.isEmpty ? "none advertised" : advertised.map { $0.uuidString }.joined(separator: ", "))")
         guard discoveredIDs.insert(peripheral.identifier).inserted else { return }
         devices.append(peripheral)
     }
