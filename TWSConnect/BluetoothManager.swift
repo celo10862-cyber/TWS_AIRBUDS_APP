@@ -98,6 +98,19 @@ final class BluetoothManager: NSObject, ObservableObject {
 
         details.removeAll()
 
+        diagnostic("CoreBluetooth authorization: \(authorizationDescription(CBManager.authorization))")
+        diagnostic("Central scanning before start: \(central.isScanning)")
+
+        let batteryService = CBUUID(string: "180F")
+        let knownConnected = central.retrieveConnectedPeripherals(withServices: [batteryService])
+        for peripheral in knownConnected {
+            if discoveredIDs.insert(peripheral.identifier).inserted {
+                devices.append(peripheral)
+                diagnostic("Retrieved system-connected BLE peripheral: \(peripheral.name ?? "Unnamed device")")
+                diagnostic("Peripheral ID: \(peripheral.identifier.uuidString)")
+            }
+        }
+
         isScanning = true
         bluetoothState = "Scanning for Bluetooth LE devices…"
 
@@ -110,6 +123,7 @@ final class BluetoothManager: NSObject, ObservableObject {
                 CBCentralManagerScanOptionAllowDuplicatesKey: false
             ]
         )
+        diagnostic("CoreBluetooth scan active: \(central.isScanning)")
 
         DispatchQueue.main.asyncAfter(
             deadline: .now() + 12
@@ -270,6 +284,16 @@ final class BluetoothManager: NSObject, ObservableObject {
         }
 
         print(line)
+    }
+
+    private func authorizationDescription(_ authorization: CBManagerAuthorization) -> String {
+        switch authorization {
+        case .allowedAlways: return "Allowed"
+        case .denied: return "Denied"
+        case .restricted: return "Restricted"
+        case .notDetermined: return "Not determined"
+        @unknown default: return "Unknown authorization"
+        }
     }
 
     private func stateDescription(_ state: CBManagerState) -> String {
