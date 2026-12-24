@@ -303,6 +303,14 @@ struct ContentView: View {
     private var diagnosticsCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             sectionTitle("HARDWARE DIAGNOSTICS", icon: "waveform.path.ecg")
+            // TWS_BLE_DIAGNOSTICS_V3_CANCEL_UI: cancel only the optional BLE request.
+            if bluetooth.connectingPeripheralID != nil {
+                Button(action: bluetooth.disconnect) {
+                    Label("Cancel pending BLE connection", systemImage: "xmark.circle")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(.orange)
+                }
+            }
             if bluetooth.details.isEmpty {
                 Text("Optional BLE inspection. Connect to a discovered BLE device only to inspect services and characteristics it exposes.")
                     .font(.system(size: 12))

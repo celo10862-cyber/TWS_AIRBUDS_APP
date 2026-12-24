@@ -3,6 +3,7 @@ import Combine
 import CoreBluetooth
 import AVFAudio
 
+// TWS_BLE_DIAGNOSTICS_V3: BLE-only diagnostics; AVAudioSession/A2DP route is untouched.
 final class BluetoothManager: NSObject, ObservableObject {
     @Published private(set) var bluetoothState = "Checking Bluetooth…"
     @Published private(set) var devices: [CBPeripheral] = []
@@ -94,18 +95,34 @@ final class BluetoothManager: NSObject, ObservableObject {
         connectedName = nil
         batteryLevel = nil
         details.removeAll()
-        bluetoothState = "Connecting to BLE diagnostic device…"
-        details.append("[TWS_BLE_DIAGNOSTICS_V2] Connect requested: id=\(peripheral.identifier.uuidString), name=\(peripheral.name ?? "(no name)"), peripheralState=\(peripheral.state.rawValue), centralState=\(stateDescription(central.state))")
-        central.connect(peripheral, options: nil)
 
-        // Diagnostic timer only: do not cancel a pending CoreBluetooth request.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self, weak peripheral] in
-            guard let self,
-                  let peripheral,
-                  self.connectingPeripheralID == peripheral.identifier else { return }
-            self.bluetoothState = "Still waiting for CoreBluetooth connection callback…"
-            self.details.append("[TWS_BLE_DIAGNOSTICS_V2] No connect/fail callback after 15s; request remains pending and was NOT cancelled.")
+        diagnostic("Connect requested: id=\(peripheral.identifier.uuidString), name=\(peripheral.name ?? "(no name)"), peripheralState=\(peripheral.state.rawValue), centralState=\(stateDescription(central.state))")
+
+        guard central.state == .poweredOn else {
+            connectingPeripheralID = nil
+            bluetoothState = stateDescription(central.state)
+            diagnostic("Connect not started: central manager is not powered on")
+            return
         }
+
+        if peripheral.state == .connected {
+            connectingPeripheralID = nil
+            connectedName = peripheral.name ?? "Unnamed device"
+            bluetoothState = "BLE peripheral already connected; discovering services…"
+            peripheral.delegate = self
+            diagnostic("Peripheral already connected; starting GATT service discovery")
+            peripheral.discoverServices(nil)
+            return
+        }
+        if peripheral.state == .connecting {
+            diagnostic("Peripheral is already connecting; waiting for CoreBluetooth callback")
+            bluetoothState = "BLE connection already pending…"
+            return
+        }
+
+        bluetoothState = "Connecting to BLE diagnostic device…"
+        diagnostic("Calling central.connect; no timeout cancellation will be applied")
+        central.connect(peripheral, options: nil)
     }
 
     func cancelConnection() {
@@ -117,10 +134,22 @@ final class BluetoothManager: NSObject, ObservableObject {
     }
 
     func disconnect() {
-        guard let selectedPeripheral else { return }
-        details.append("[TWS_BLE_DIAGNOSTICS_V2] User requested BLE disconnect.")
+        guard let selectedPeripheral else {
+            diagnostic("Cancel requested but no selected peripheral is retained")
+            connectingPeripheralID = nil
+            return
+        }
+        diagnostic("User requested BLE disconnect/cancel: id=\(selectedPeripheral.identifier.uuidString), state=\(selectedPeripheral.state.rawValue)")
         central.cancelPeripheralConnection(selectedPeripheral)
         connectingPeripheralID = nil
+        bluetoothState = "BLE disconnect/cancel requested; waiting for CoreBluetooth callback"
+    }
+
+    private func diagnostic(_ message: String) {
+        let line = "[TWS_BLE_DIAGNOSTICS_V3] \(message)"
+        details.append(line)
+        if details.count > 120 { details.removeFirst(details.count - 120) }
+        print(line)
     }
 
     private func stateDescription(_ state: CBManagerState) -> String {
@@ -147,22 +176,19 @@ final class BluetoothManager: NSObject, ObservableObject {
 extension BluetoothManager: CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         bluetoothState = stateDescription(central.state)
-        details.append("[TWS_BLE_DIAGNOSTICS_V2] Central state changed: \(stateDescription(central.state)) (raw=\(central.state.rawValue))")
+        diagnostic("Central state changed: \(stateDescription(central.state)) (raw=\(central.state.rawValue))")
     }
 
     func centralManager(_ central: CBCentralManager,
                         didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any],
                         rssi RSSI: NSNumber) {
+        let connectable = (advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue
+        let advertisedName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
+        let serviceUUIDs = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID])?.map(\.uuidString) ?? []
+        diagnostic("Discovered: id=\(peripheral.identifier.uuidString), name=\(peripheral.name ?? advertisedName ?? "(no name)"), RSSI=\(RSSI), connectable=\(connectable.map { $0 ? "true" : "false" } ?? "unknown"), services=\(serviceUUIDs.isEmpty ? "none advertised" : serviceUUIDs.joined(separator: ",")), peripheralState=\(peripheral.state.rawValue)")
         guard discoveredIDs.insert(peripheral.identifier).inserted else { return }
         devices.append(peripheral)
-
-        let connectable = advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber
-        let localName = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name ?? "(no name)"
-        let serviceUUIDs = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID])?
-            .map { $0.uuidString }.joined(separator: ", ") ?? "(none advertised)"
-        let manufacturer = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data
-        details.append("[TWS_BLE_DIAGNOSTICS_V2] ADV name=\(localName), id=\(peripheral.identifier.uuidString), RSSI=\(RSSI), connectable=\(connectable?.stringValue ?? "unknown"), peripheralState=\(peripheral.state.rawValue), services=\(serviceUUIDs), manufacturerBytes=\(manufacturer?.count ?? 0)")
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
@@ -170,10 +196,10 @@ extension BluetoothManager: CBCentralManagerDelegate {
         selectedPeripheral = peripheral
         connectedName = peripheral.name ?? "Unnamed device"
         bluetoothState = "BLE diagnostic connection established"
-        details.append("[TWS_BLE_DIAGNOSTICS_V2] didConnect: \(peripheral.identifier.uuidString), name=\(peripheral.name ?? "(no name)"), state=\(peripheral.state.rawValue)")
+        diagnostic("didConnect received: id=\(peripheral.identifier.uuidString), name=\(connectedName ?? "(no name)")")
         peripheral.delegate = self
+        diagnostic("Starting discoverServices(nil)")
         peripheral.discoverServices(nil)
-        details.append("[TWS_BLE_DIAGNOSTICS_V2] Requested GATT service discovery.")
     }
 
     func centralManager(_ central: CBCentralManager,
@@ -181,9 +207,10 @@ extension BluetoothManager: CBCentralManagerDelegate {
                         error: Error?) {
         connectingPeripheralID = nil
         selectedPeripheral = nil
-        bluetoothState = "Connection failed: \(error?.localizedDescription ?? "Unknown error")"
         connectedName = nil
-        details.append("[TWS_BLE_DIAGNOSTICS_V2] didFailToConnect: \(error?.localizedDescription ?? "no error supplied"); id=\(peripheral.identifier.uuidString)")
+        let reason = error?.localizedDescription ?? "No error details supplied"
+        bluetoothState = "Connection failed: \(reason)"
+        diagnostic("didFailToConnect received: id=\(peripheral.identifier.uuidString), error=\(reason)")
     }
 
     func centralManager(_ central: CBCentralManager,
@@ -193,8 +220,9 @@ extension BluetoothManager: CBCentralManagerDelegate {
         selectedPeripheral = nil
         connectedName = nil
         batteryLevel = nil
-        bluetoothState = error.map { "Disconnected: \($0.localizedDescription)" } ?? "Disconnected"
-        details.append("[TWS_BLE_DIAGNOSTICS_V2] didDisconnect: \(error?.localizedDescription ?? "no error supplied"); id=\(peripheral.identifier.uuidString)")
+        let reason = error?.localizedDescription
+        bluetoothState = reason.map { "Disconnected: \( $0 )" } ?? "Disconnected"
+        diagnostic("didDisconnectPeripheral received: id=\(peripheral.identifier.uuidString), error=\(reason ?? "none")")
     }
 }
 
@@ -202,15 +230,18 @@ extension BluetoothManager: CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         if let error {
             details.append("Service discovery error: \(error.localizedDescription)")
+            diagnostic("didDiscoverServices error: \(error.localizedDescription)")
             return
         }
         guard let services = peripheral.services, !services.isEmpty else {
-            details.append("[TWS_BLE_DIAGNOSTICS_V2] No GATT services exposed after successful connection.")
+            details.append("No GATT services exposed.")
+            diagnostic("didDiscoverServices returned zero services")
             return
         }
-        details.append("[TWS_BLE_DIAGNOSTICS_V2] GATT service count: \(services.count)")
+        diagnostic("didDiscoverServices success: count=\(services.count)")
         for service in services {
             details.append("Service: \(service.uuid.uuidString)")
+            diagnostic("GATT service: \(service.uuid.uuidString)")
             peripheral.discoverCharacteristics(nil, for: service)
         }
     }
@@ -220,17 +251,21 @@ extension BluetoothManager: CBPeripheralDelegate {
                     error: Error?) {
         if let error {
             details.append("Characteristic error: \(error.localizedDescription)")
+            diagnostic("didDiscoverCharacteristics error for \(service.uuid.uuidString): \(error.localizedDescription)")
             return
         }
-        guard let characteristics = service.characteristics else { return }
+        guard let characteristics = service.characteristics else {
+            diagnostic("No characteristics array for service \(service.uuid.uuidString)")
+            return
+        }
+        diagnostic("Characteristics discovered for service \(service.uuid.uuidString): count=\(characteristics.count)")
         for characteristic in characteristics {
             details.append("  \(characteristic.uuid.uuidString): \(propertyNames(characteristic.properties))")
-            // Inspect every readable characteristic, not only standard battery 2A19.
+            diagnostic("Characteristic \(characteristic.uuid.uuidString): \(propertyNames(characteristic.properties))")
             if characteristic.properties.contains(.read) {
                 peripheral.readValue(for: characteristic)
             }
-            if characteristic.properties.contains(.notify) ||
-               characteristic.properties.contains(.indicate) {
+            if characteristic.properties.contains(.notify) || characteristic.properties.contains(.indicate) {
                 peripheral.setNotifyValue(true, for: characteristic)
             }
         }
@@ -241,21 +276,26 @@ extension BluetoothManager: CBPeripheralDelegate {
                     error: Error?) {
         if let error {
             details.append("Read error: \(error.localizedDescription)")
+            diagnostic("didUpdateValue error for \(characteristic.uuid.uuidString): \(error.localizedDescription)")
             return
         }
         guard let data = characteristic.value, !data.isEmpty else {
             details.append("  \(characteristic.uuid.uuidString): empty value")
+            diagnostic("Characteristic value empty: \(characteristic.uuid.uuidString)")
             return
         }
         let hex = data.map { String(format: "%02X", $0) }.joined(separator: " ")
         details.append("  VALUE \(characteristic.uuid.uuidString): [\(hex)]")
+        diagnostic("Characteristic value: uuid=\(characteristic.uuid.uuidString), bytes=\(hex)")
         if characteristic.uuid == CBUUID(string: "2A19") {
             let level = Int(data[0])
             if level <= 100 {
                 batteryLevel = level
                 details.append("  Standard Battery Service: \(level)% (single reported value)")
+                diagnostic("Standard Battery Service reported \(level)%")
             } else {
                 details.append("  Invalid battery percentage: \(level)")
+                diagnostic("Invalid 2A19 battery value: \(level)")
             }
         }
     }
