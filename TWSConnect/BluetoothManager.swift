@@ -4,6 +4,7 @@ import CoreBluetooth
 import AVFAudio
 
 // TWS_BLE_DIAGNOSTICS_V3: BLE-only diagnostics; AVAudioSession/A2DP route is untouched.
+// TWS_BLE_DIAGNOSTICS_V4: preserve advertisement diagnostics through connection attempt.
 final class BluetoothManager: NSObject, ObservableObject {
     @Published private(set) var bluetoothState = "Checking Bluetooth…"
     @Published private(set) var devices: [CBPeripheral] = []
@@ -94,8 +95,10 @@ final class BluetoothManager: NSObject, ObservableObject {
         connectingPeripheralID = peripheral.identifier
         connectedName = nil
         batteryLevel = nil
-        details.removeAll()
 
+        // Keep the scan's ADV diagnostics visible after the user selects a device.
+        // V3 cleared this array here, erasing connectable/RSSI/service information.
+        diagnostic("V4 preserving prior scan advertisement records for selected device")
         diagnostic("Connect requested: id=\(peripheral.identifier.uuidString), name=\(peripheral.name ?? "(no name)"), peripheralState=\(peripheral.state.rawValue), centralState=\(stateDescription(central.state))")
 
         guard central.state == .poweredOn else {
